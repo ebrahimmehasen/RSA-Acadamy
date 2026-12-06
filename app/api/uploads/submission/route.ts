@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AuthError, requireRole, toErrorResponse } from "@/lib/auth/guards";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getOrCreateFolder } from "@/lib/googleDrive/folders";
+import { getStudentSubmissionFolder, StudentFolderError } from "@/lib/googleDrive/folders";
 import { createResumableSession } from "@/lib/googleDrive/resumable";
 import { registerFile } from "@/lib/googleDrive/upload";
 import { DIRECT_CHUNK_BYTES, directUploadOrigin } from "@/lib/directUpload";
@@ -48,6 +48,7 @@ const fail = (message: string, status = 400) =>
 
 export async function POST(request: Request) {
   let stage: UploadStage = "initialization";
+  let failedStudentId: number | undefined;
   try {
     const session = await requireRole("student");
     const parsed = initSchema.safeParse(await request.json().catch(() => null));
@@ -63,6 +64,7 @@ export async function POST(request: Request) {
 
     const supabase = createAdminClient();
     const studentId = session.profile.id;
+    failedStudentId = studentId;
 
     const eligible = await checkStudentCanSubmit(supabase, studentId, assignmentId);
     if (!eligible.ok) return fail(eligible.message, 403);
@@ -90,9 +92,7 @@ export async function POST(request: Request) {
     if (limitError) return fail(limitError);
 
     stage = "folder";
-    const folderId = await getOrCreateFolder(
-      `Assignment_Files/Student_Submissions/${studentId}`,
-    );
+    const folderId = await getStudentSubmissionFolder(studentId);
     const origin = directUploadOrigin(request);
     stage = "resumable";
     const sessionUri = await createResumableSession({
@@ -124,8 +124,17 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     if (error instanceof AuthError) return toErrorResponse(error);
-    const reference = await recordUploadError(error, stage);
-    return NextResponse.json({ error: "تعذر رفع الملف. راجع سجل المشاكل مع الإدارة", reference }, { status: 500 });
+    const folderFailure = error instanceof StudentFolderError ? error : null;
+    const reference = await recordUploadError(error, stage, { studentId: failedStudentId, folderId: folderFailure?.folderId });
+    return NextResponse.json(
+      {
+        error: folderFailure
+          ? "تعذر تجهيز مجلد تسليماتك على Drive، لم يُرفع الملف. أبلغ الإدارة مع هذا الرقم المرجعي"
+          : "تعذر رفع الملف. راجع سجل المشاكل مع الإدارة",
+        reference,
+      },
+      { status: 500 },
+    );
   }
 }
 

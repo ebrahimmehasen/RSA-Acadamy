@@ -6,7 +6,7 @@ export const DIAGNOSTIC_EVENT = 'upload_diagnostic_v1';
 let lastWrite = 0;
 
 /** Only fixed categories cross this boundary. Never persist an exception object. */
-export async function recordUploadError(error: unknown, stage: UploadStage): Promise<string> {
+export async function recordUploadError(error: unknown, stage: UploadStage, context?: { studentId?: string | number; folderId?: string | null }): Promise<string> {
   const id = randomUUID();
   const now = Date.now();
   if (now - lastWrite < 10000) return id;
@@ -15,7 +15,7 @@ export async function recordUploadError(error: unknown, stage: UploadStage): Pro
     const db = createAdminClient();
     await db.from('security_logs').insert({
       profile_id: null, event_type: DIAGNOSTIC_EVENT,
-      metadata: { reference: id, stage, ...safeUploadError(error) },
+      metadata: { reference: id, stage, ...safeUploadError(error), ...(context?.studentId ? { studentId: context.studentId } : {}), ...(context?.folderId ? { folderId: context.folderId } : {}) },
     }).abortSignal(AbortSignal.timeout(1500));
     // Delete diagnostics only. Existing security/audit records are never touched.
     await db.from('security_logs').delete().eq('event_type', DIAGNOSTIC_EVENT)
