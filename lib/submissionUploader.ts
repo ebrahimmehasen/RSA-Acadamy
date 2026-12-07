@@ -34,10 +34,12 @@ const FILE_ENDPOINT = "/api/uploads/file";
 
 async function readJson<T>(res: Response): Promise<T> {
   const body = (await res.json().catch(() => null)) as
-    | (T & { error?: string })
+    | (T & { error?: string; reference?: string })
     | null;
   if (!res.ok || !body) {
-    throw new UploadError(body?.error ?? "فشل رفع الملف", res.status);
+    const message = body?.error ?? "فشل رفع الملف";
+    const reference = body?.reference ? ` (المرجع: ${body.reference.slice(0, 8)})` : "";
+    throw new UploadError(message + reference, res.status);
   }
   return body;
 }

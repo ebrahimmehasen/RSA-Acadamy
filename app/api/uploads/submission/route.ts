@@ -125,7 +125,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof AuthError) return toErrorResponse(error);
     const folderFailure = error instanceof StudentFolderError ? error : null;
-    const reference = await recordUploadError(error, stage, { studentId: failedStudentId, folderId: folderFailure?.folderId });
+    const reference = await recordUploadError(folderFailure?.cause ?? error, stage, { studentId: failedStudentId });
     return NextResponse.json(
       {
         error: folderFailure
